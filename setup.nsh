@@ -60,7 +60,6 @@ SilentUnInstall normal
   Var UserMode
   Var CurrentUserInstallation
   Var CurrentUserDirectory
-  Var RequestedDirectory
 !else
   !define SCOPE_REGISTRY HKLM
 !endif
@@ -68,6 +67,7 @@ SilentUnInstall normal
   !ifndef APP_USER_DIRECTORY
     !error "APP_EDITABLE_DIRECTORY requires APP_USER_DIRECTORY"
   !endif
+  Var RequestedDirectory
 !endif
 Var RegistryRoot
 Var Failure
