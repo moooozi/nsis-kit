@@ -36,6 +36,7 @@ fn main() {
             names.extend([
                 c"InterfaceVersion",
                 c"Run",
+                c"RunScoped",
                 c"Execute",
                 c"Report",
                 c"IsElevated",

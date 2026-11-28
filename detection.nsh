@@ -3,26 +3,28 @@ Function ReadInstallation
   StrCpy $ExistingKey ""
   StrCpy $ExistingKind ""
   StrCpy $OldUninstaller ""
+  StrCpy $ExistingVersion ""
   ClearErrors
-  ReadRegStr $0 HKLM "${APP_KEY}" "InstallLocation"
+  ReadRegStr $0 ${SCOPE_REGISTRY} "${APP_KEY}" "InstallLocation"
   ${IfNot} ${Errors}
     StrCpy $ExistingKey "${APP_KEY}"
     StrCpy $INSTDIR $0
     StrCpy $ExistingKind "legacy"
-    ReadRegStr $1 HKLM "${APP_KEY}" "${APP_MARKER}"
+    ReadRegStr $1 ${SCOPE_REGISTRY} "${APP_KEY}" "${APP_MARKER}"
     ${If} $1 == "${APP_MARKER_VALUE}"
       StrCpy $ExistingKind "native"
     ${EndIf}
   ${EndIf}
   !insertmacro DiscoverPrevious
   ${If} $ExistingKey != ""
-    ReadRegStr $OldUninstaller HKLM "$ExistingKey" "UninstallString"
-    ReadRegStr $ExistingVersion HKLM "$ExistingKey" "DisplayVersion"
+    ReadRegStr $OldUninstaller ${SCOPE_REGISTRY} "$ExistingKey" "UninstallString"
+    ReadRegStr $ExistingVersion ${SCOPE_REGISTRY} "$ExistingKey" "DisplayVersion"
   ${EndIf}
 FunctionEnd
 
 Function InitializeSetup
   SetRegView 64
+  StrCpy $RegistryRoot "HKLM:64"
   Call ConfigureUI
   SetShellVarContext all
   ${IfNot} ${RunningX64}
@@ -31,13 +33,27 @@ Function InitializeSetup
     Call Fail
   ${EndIf}
   Call ReadOptions
+  !ifdef APP_EDITABLE_DIRECTORY
+    StrCpy $RequestedDirectory $INSTDIR
+  !endif
+  !ifdef APP_USER_DIRECTORY
+    Call SelectInstallScope
+  !endif
   ${If} $Action == ""
     StrCpy $Action "install"
   ${EndIf}
   ${If} $Worker == 1
     SetSilent silent
+    !ifdef APP_USER_DIRECTORY
+      ${If} $InstallScope == "/CURRENTUSER"
+        StrCpy $0 1
+      ${Else}
+    !endif
     native_nsis_ui::IsElevated /NOUNLOAD
     Pop $0
+    !ifdef APP_USER_DIRECTORY
+      ${EndIf}
+    !endif
     ${If} $0 != 1
       StrCpy $Failure "The installation worker requires Windows administrator permission."
       Call Fail
@@ -47,6 +63,18 @@ Function InitializeSetup
     SetSilent silent
   ${EndIf}
   Call ReadInstallation
+  !ifdef APP_USER_DIRECTORY
+    !ifdef APP_EDITABLE_DIRECTORY
+      ${If} $ExistingKey == ""
+      ${AndIf} $Worker == 1
+        StrCpy $INSTDIR $RequestedDirectory
+      ${EndIf}
+    !endif
+    ${If} $Worker == 1
+      Call ValidateScopedDirectory
+    ${EndIf}
+    StrCpy $WorkerArguments "$InstallScope $WorkerArguments"
+  !endif
   ${If} $ExistingKey != ""
     ${If} $ExistingKind == "native"
       IfFileExists "$INSTDIR\uninstall.exe" +3
@@ -83,7 +111,11 @@ Function InitializeSetup
       native_nsis_ui::ConfigureMaintenance /NOUNLOAD "$1" "$ExistingVersion" "${VERSION}"
       Pop $Failure
       !insertmacro CheckResult
-      native_nsis_ui::Run /NOUNLOAD "maintenance" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+      !ifdef APP_USER_DIRECTORY
+        native_nsis_ui::Run /NOUNLOAD "maintenance$UserMode" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+      !else
+        native_nsis_ui::Run /NOUNLOAD "maintenance" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+      !endif
       Pop $0
       SetErrorLevel $0
       Quit
@@ -98,7 +130,15 @@ Function InitializeSetup
     ${EndIf}
     ${If} $Worker != 1
       IfSilent selection_done
-      native_nsis_ui::Run /NOUNLOAD "install" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+      !ifdef APP_USER_DIRECTORY
+        !ifdef APP_EDITABLE_DIRECTORY
+          native_nsis_ui::Run /NOUNLOAD "install-editable$UserMode" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+        !else
+          native_nsis_ui::Run /NOUNLOAD "install$UserMode" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+        !endif
+      !else
+        native_nsis_ui::Run /NOUNLOAD "install" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+      !endif
       Pop $0
       SetErrorLevel $0
       Quit
@@ -113,6 +153,18 @@ selection_done:
     ${If} $RestartApp == 1
       StrCpy $0 "$0 /RESTARTAPP"
     ${EndIf}
+    !ifdef APP_USER_DIRECTORY
+      ${If} $InstallScope == "/CURRENTUSER"
+        ClearErrors
+        ExecWait '"$EXEPATH" /S /WORKER /ACTION=$Action $0 /D=$INSTDIR' $0
+        ${If} ${Errors}
+          StrCpy $Failure "Unable to start the current-user installation."
+          Call Fail
+        ${EndIf}
+        SetErrorLevel $0
+        Quit
+      ${EndIf}
+    !endif
     native_nsis_ui::Execute /NOUNLOAD "$EXEPATH" "/S /WORKER /ACTION=$Action $0 /D=$INSTDIR"
     Pop $Failure
     Pop $0

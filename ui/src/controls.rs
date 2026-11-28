@@ -21,6 +21,9 @@ pub(super) unsafe extern "system" fn button_proc(
         return 1;
     }
     let ui = &*(data as *const Ui);
+    if GetDlgCtrlID(window) == SCOPE_TOGGLE as i32 && msg == WM_PAINT {
+        return render::scope_toggle(window, ui);
+    }
     let previous = ui.hovered.get();
     let next = hover_target(previous, window, msg);
     if next != previous {
@@ -67,7 +70,11 @@ unsafe extern "system" fn browse_callback(
 pub(super) unsafe fn browse(window: HWND, ui: &Ui) {
     let mut path = [0u16; 1024];
     GetWindowTextW(ui.edit.get(), path.as_mut_ptr(), path.len() as i32);
-    let title = wide("Choose a preview installation folder (nothing will be installed here)");
+    let title = wide(if ui.production {
+        "Choose where to install the application."
+    } else {
+        "Choose a preview installation folder (nothing will be installed here)"
+    });
     let info = BROWSEINFOW {
         hwndOwner: window,
         pidlRoot: null_mut(),

@@ -19,9 +19,18 @@ Function un.Initialize
     Call un.Fail
   ${EndIf}
   SetRegView 64
-  SetShellVarContext all
-  ReadRegStr $0 HKLM "${APP_KEY}" "InstallLocation"
-  ReadRegStr $1 HKLM "${APP_KEY}" "${APP_MARKER}"
+  !ifdef APP_USER_DIRECTORY
+    SetShellVarContext all
+    ReadRegStr $0 HKLM "${APP_KEY}" "InstallLocation"
+    ${If} $0 != $INSTDIR
+      SetShellVarContext current
+      StrCpy $UserMode "-user"
+    ${EndIf}
+  !else
+    SetShellVarContext all
+  !endif
+  ReadRegStr $0 ${SCOPE_REGISTRY} "${APP_KEY}" "InstallLocation"
+  ReadRegStr $1 ${SCOPE_REGISTRY} "${APP_KEY}" "${APP_MARKER}"
   ${If} $0 != $INSTDIR
   ${OrIf} $1 != "${APP_MARKER_VALUE}"
     StrCpy $Failure "This uninstaller does not match the registered ${APP_NAME} installation."
@@ -33,6 +42,28 @@ Function un.Initialize
   ${If} $UninstallSilent == 1
     SetSilent silent
   ${EndIf}
+  !ifdef APP_USER_DIRECTORY
+    StrCpy $0 ""
+    ${If} $UserMode != "-user"
+      ${GetParent} "${APP_DIRECTORY}" $0
+    ${EndIf}
+    native_nsis_ui::ValidateDirectory /NOUNLOAD "$INSTDIR" "$0" "${APP_KEY}"
+    Pop $Failure
+    !insertmacro UninstallCheck
+    ${If} $UserMode == "-user"
+      native_nsis_ui::IsElevated /NOUNLOAD
+      Pop $0
+      ${If} $0 == 1
+        StrCpy $Failure "Start the uninstaller normally to remove a current-user installation."
+        Call un.Fail
+      ${EndIf}
+    ${EndIf}
+  !endif
+  !ifdef APP_USER_DIRECTORY
+    ${If} $UserMode == "-user"
+      Return
+    ${EndIf}
+  !endif
   native_nsis_ui::IsElevated /NOUNLOAD
   Pop $0
   ${If} $0 != 1
@@ -74,7 +105,7 @@ Function ${PREFIX}RemoveNativeInstallation
     ${EndIf}
   ${EndIf}
   ClearErrors
-  DeleteRegKey HKLM "${APP_KEY}"
+  DeleteRegKey ${SCOPE_REGISTRY} "${APP_KEY}"
   ${If} ${Errors}
     StrCpy $Failure "${APP_NAME} registration could not be removed. Retry with administrator permission."
     Call ${PREFIX}Fail

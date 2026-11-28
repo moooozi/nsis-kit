@@ -25,6 +25,16 @@ Function ReadOptions
         !insertmacro ParseOption
         ${If} $StopOptions == 0
           ${Switch} $Option
+            !ifdef APP_USER_DIRECTORY
+              ${Case} "/CURRENTUSER"
+              ${Case} "/ALLUSERS"
+                ${If} $InstallScope != ""
+                ${AndIf} $InstallScope != $Option
+                  StrCpy $Failure "Specify only one installation scope."
+                ${EndIf}
+                StrCpy $InstallScope $Option
+                ${Break}
+            !endif
             ${Case} "/AUTOMATIC"
               StrCpy $Automatic 1
               ${Break}

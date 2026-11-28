@@ -53,6 +53,23 @@ AutoCloseWindow true
 ShowInstDetails show
 ShowUninstDetails show
 SilentUnInstall normal
+!ifdef APP_USER_DIRECTORY
+  !define SCOPE_REGISTRY SHCTX
+  Var InstallScope
+  Var DefaultDirectory
+  Var UserMode
+  Var CurrentUserInstallation
+  Var CurrentUserDirectory
+  Var RequestedDirectory
+!else
+  !define SCOPE_REGISTRY HKLM
+!endif
+!ifdef APP_EDITABLE_DIRECTORY
+  !ifndef APP_USER_DIRECTORY
+    !error "APP_EDITABLE_DIRECTORY requires APP_USER_DIRECTORY"
+  !endif
+!endif
+Var RegistryRoot
 Var Failure
 Var Automatic
 Var Option
@@ -84,6 +101,9 @@ Var OwnedRemaining
 Var OwnedCount
 !include "${__FILEDIR__}\runtime.nsh"
 !include "${__FILEDIR__}\options.nsh"
+!ifdef APP_USER_DIRECTORY
+  !include "${__FILEDIR__}\scope.nsh"
+!endif
 !include "${__FILEDIR__}\detection.nsh"
 !include "${__FILEDIR__}\ownership.nsh"
 !include "${__FILEDIR__}\install.nsh"

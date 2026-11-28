@@ -120,7 +120,7 @@ Function ReadOwnedPath
     ; Registry ownership is consumed separately from file paths. This toolkit
     ; owns its registration key; RegisterInstallation refreshes it on upgrade.
     FileReadUTF16LE $OwnedHandle $OwnedLine
-    ${If} $OwnedLine != "HKLM:64\${APP_KEY}$\r$\n"
+    ${If} $OwnedLine != "$RegistryRoot\${APP_KEY}$\r$\n"
       StrCpy $Failure "The installed registry ownership section is invalid."
       Call Fail
     ${EndIf}
@@ -171,18 +171,18 @@ FunctionEnd
 ; Publish only after payload extraction and integrations have succeeded. The
 ; protocol marker is the commit flag: partial publication is never advertised.
 Function CommitOwnership
-  DeleteRegValue HKLM "${APP_KEY}" "FileOwnershipProtocol"
+  DeleteRegValue ${SCOPE_REGISTRY} "${APP_KEY}" "FileOwnershipProtocol"
   StrCpy $OwnedCount 0
   !insertmacro OwnedFiles PushOwnedFile
-  native_nsis_ui::WriteRegistryList /NOUNLOAD "HKLM:64" "${APP_KEY}" "OwnedFiles" "$OwnedCount"
+  native_nsis_ui::WriteRegistryList /NOUNLOAD "$RegistryRoot" "${APP_KEY}" "OwnedFiles" "$OwnedCount"
   Pop $Failure
   !insertmacro CheckResult
-  Push "HKLM:64\${APP_KEY}"
-  native_nsis_ui::WriteRegistryList /NOUNLOAD "HKLM:64" "${APP_KEY}" "OwnedRegistryKeys" "1"
+  Push "$RegistryRoot\${APP_KEY}"
+  native_nsis_ui::WriteRegistryList /NOUNLOAD "$RegistryRoot" "${APP_KEY}" "OwnedRegistryKeys" "1"
   Pop $Failure
   !insertmacro CheckResult
   ClearErrors
-  WriteRegDWORD HKLM "${APP_KEY}" "FileOwnershipProtocol" ${OWNERSHIP_PROTOCOL}
+  WriteRegDWORD ${SCOPE_REGISTRY} "${APP_KEY}" "FileOwnershipProtocol" ${OWNERSHIP_PROTOCOL}
   ${If} ${Errors}
     StrCpy $Failure "Unable to publish the file ownership protocol."
     Call Fail
@@ -195,14 +195,14 @@ Function PrepareOwnership
     Return
   ${EndIf}
   ClearErrors
-  ReadRegDWORD $0 HKLM "${APP_KEY}" "FileOwnershipProtocol"
+  ReadRegDWORD $0 ${SCOPE_REGISTRY} "${APP_KEY}" "FileOwnershipProtocol"
   ${If} ${Errors}
   ${OrIf} $0 != ${OWNERSHIP_PROTOCOL}
     Return
   ${EndIf}
   ; Native registration records the installed executable as an exact DisplayIcon
   ; path. Validate that identity, rather than requiring the incoming exe name.
-  ReadRegStr $OwnedApp HKLM "${APP_KEY}" "DisplayIcon"
+  ReadRegStr $OwnedApp ${SCOPE_REGISTRY} "${APP_KEY}" "DisplayIcon"
   StrLen $0 "$INSTDIR\"
   StrCpy $1 $OwnedApp $0
   ${If} $1 != "$INSTDIR\"
@@ -220,7 +220,7 @@ Function PrepareOwnership
     Call Fail
   ${EndIf}
   FileWriteUTF16LE $OwnedHandle "NativeNSIS-Ownership-${OWNERSHIP_PROTOCOL}$\r$\n[Files]$\r$\n"
-  native_nsis_ui::ReadRegistryList /NOUNLOAD "HKLM:64" "${APP_KEY}" "OwnedFiles"
+  native_nsis_ui::ReadRegistryList /NOUNLOAD "$RegistryRoot" "${APP_KEY}" "OwnedFiles"
   Pop $Failure
   Pop $OwnedRemaining
   !insertmacro CheckResult
@@ -233,7 +233,7 @@ Function PrepareOwnership
     FileWriteUTF16LE $OwnedHandle "$OwnedPath$\r$\n"
   ${Loop}
   FileWriteUTF16LE $OwnedHandle "[RegistryKeys]$\r$\n"
-  native_nsis_ui::ReadRegistryList /NOUNLOAD "HKLM:64" "${APP_KEY}" "OwnedRegistryKeys"
+  native_nsis_ui::ReadRegistryList /NOUNLOAD "$RegistryRoot" "${APP_KEY}" "OwnedRegistryKeys"
   Pop $Failure
   Pop $OwnedRemaining
   !insertmacro CheckResult
@@ -242,7 +242,7 @@ Function PrepareOwnership
     Call Fail
   ${EndIf}
   Pop $OwnedLine
-  ${If} $OwnedLine != "HKLM:64\${APP_KEY}"
+  ${If} $OwnedLine != "$RegistryRoot\${APP_KEY}"
     StrCpy $Failure "The installed registry ownership section is invalid."
     Call Fail
   ${EndIf}

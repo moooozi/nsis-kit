@@ -1,16 +1,16 @@
 ; Standard NSIS extraction and registration with consumer lifecycle hooks.
 Function RegisterInstallation
   ClearErrors
-  WriteRegStr HKLM "${APP_KEY}" "DisplayName" "${APP_NAME}"
-  WriteRegStr HKLM "${APP_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKLM "${APP_KEY}" "Publisher" "${APP_PUBLISHER}"
-  WriteRegStr HKLM "${APP_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKLM "${APP_KEY}" "DisplayIcon" "$INSTDIR\${APP_EXE}"
-  WriteRegStr HKLM "${APP_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe" /S'
-  WriteRegStr HKLM "${APP_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
-  WriteRegStr HKLM "${APP_KEY}" "${APP_MARKER}" "${APP_MARKER_VALUE}"
-  WriteRegDWORD HKLM "${APP_KEY}" "NoModify" 1
-  WriteRegDWORD HKLM "${APP_KEY}" "NoRepair" 1
+  WriteRegStr ${SCOPE_REGISTRY} "${APP_KEY}" "DisplayName" "${APP_NAME}"
+  WriteRegStr ${SCOPE_REGISTRY} "${APP_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr ${SCOPE_REGISTRY} "${APP_KEY}" "Publisher" "${APP_PUBLISHER}"
+  WriteRegStr ${SCOPE_REGISTRY} "${APP_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr ${SCOPE_REGISTRY} "${APP_KEY}" "DisplayIcon" "$INSTDIR\${APP_EXE}"
+  WriteRegStr ${SCOPE_REGISTRY} "${APP_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe" /S'
+  WriteRegStr ${SCOPE_REGISTRY} "${APP_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
+  WriteRegStr ${SCOPE_REGISTRY} "${APP_KEY}" "${APP_MARKER}" "${APP_MARKER_VALUE}"
+  WriteRegDWORD ${SCOPE_REGISTRY} "${APP_KEY}" "NoModify" 1
+  WriteRegDWORD ${SCOPE_REGISTRY} "${APP_KEY}" "NoRepair" 1
   CreateShortcut /NoWorkingDir "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"
   ${If} ${Errors}
     StrCpy $Failure "Unable to register ${APP_NAME}. Retry Setup with administrator permission to repair the installation."
@@ -40,7 +40,7 @@ Function RemoveInstalledVersion
   IfFileExists "$INSTDIR\${APP_EXE}" removal_incomplete
   IfFileExists "$INSTDIR\uninstall.exe" removal_incomplete
   ClearErrors
-  ReadRegStr $0 HKLM "${APP_KEY}" "InstallLocation"
+  ReadRegStr $0 ${SCOPE_REGISTRY} "${APP_KEY}" "InstallLocation"
   ${If} $0 != ""
     Goto removal_incomplete
   ${EndIf}

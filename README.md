@@ -15,8 +15,7 @@ The [ownership protocol](#file-ownership-protocol) governs replacement and remov
 Failures stop without automatic rollback.
 Concurrent installation/removal is unsupported. New installs use the configured
 default destination; upgrades and maintenance use the registered installation
-directory. `/D=` selects a destination for a new installation. Installations are
-machine-wide and application payloads must be x64.
+directory. `/D=` selects a destination for a new installation. Installations are machine-wide by default. Application payloads must be x64.
 
 ## Build an installer
 
@@ -38,7 +37,9 @@ toolkit include path. Supply these settings:
 | `APP_NAME` | Display name; also the Start menu shortcut basename |
 | `APP_EXE` | Application executable basename, including `.exe` |
 | `APP_DIRECTORY` | Default machine-wide destination, normally under `$PROGRAMFILES64` |
-| `APP_KEY` | Unique 64-bit HKLM uninstall key |
+| `APP_KEY` | Unique 64-bit uninstall key in the selected registry hive |
+| `APP_USER_DIRECTORY` | Optional default per-user destination under `$LOCALAPPDATA`, distinct from `APP_DIRECTORY` |
+| `APP_EDITABLE_DIRECTORY` | Optional path editing and Browse for fresh scoped installs |
 | `APP_PUBLISHER` | Publisher/version-resource attribution |
 | `APP_DESCRIPTION` | Installation screen description |
 | `APP_ICON` | Optional ICO used by NSIS and the ICO fallback |
@@ -52,6 +53,18 @@ text. Keep the executable and installation directory appropriate for a
 machine-wide application. Reserve `uninstall.exe` for the generated uninstaller.
 
 For a configured consumer, set `--script` to its entry point in the build command.
+
+With `APP_USER_DIRECTORY` defined, a fresh interactive setup starts with the
+current-user destination and an **Install for all users** toggle. Setup checks
+both scopes upfront and goes straight to maintenance if exactly one installation
+exists. If both exist, the same toggle selects which installation to manage.
+Current-user changes run without elevation and use HKCU and the user's shortcuts.
+Machine-wide changes require elevation and use HKLM and common shortcuts.
+`/CURRENTUSER` and `/ALLUSERS` explicitly select a scope for interactive or silent
+setup. The scoped worker requires an explicit scope and rechecks that scope before
+making changes. With `APP_EDITABLE_DIRECTORY`, a fresh install can use a
+different local folder. A new machine-wide folder must be a direct child of the
+parent of `APP_DIRECTORY`. Maintenance continues to use the registered path.
 
 Requires stock NSIS 3 Unicode, Python 3.11+, Rust/MSVC and the
 `i686-pc-windows-msvc` / `x86_64-pc-windows-msvc` targets. The builder checks the x64

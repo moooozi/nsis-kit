@@ -10,6 +10,8 @@ use abi::{Stack, pop, push, wide};
 use layout::{CONTROL_LAYOUT, control_geometry, dpi_scale};
 mod controls;
 
+#[cfg(feature = "installer")]
+mod destination;
 mod engine;
 #[cfg(feature = "installer")]
 mod installer;
@@ -56,7 +58,19 @@ const TEXT: u32 = 0xf5f5f5;
 const ACCENT: u32 = 0xe8b900; // COLORREF, not RGB.
 const BROWSE: usize = 100;
 const PATH_EDIT: usize = 101;
+const SCOPE_TOGGLE: usize = 110;
 const CLASS: *const u16 = windows_sys::w!("NativeNSISInstaller");
+
+struct ScopePaths {
+    current_user: String,
+    all_users: String,
+}
+
+enum Destination {
+    Fixed(String),
+    #[cfg(feature = "installer")]
+    Scoped(ScopePaths),
+}
 
 struct Ui {
     branding: branding::Branding,
@@ -80,6 +94,7 @@ struct Ui {
     accepted: Cell<bool>,
     done: Cell<bool>,
     path: RefCell<String>,
+    scope_paths: Option<ScopePaths>,
     high_contrast: bool,
     light: bool,
     maintenance: bool,
@@ -89,6 +104,16 @@ struct Ui {
 }
 
 impl Ui {
+    fn directory_editable(&self) -> bool {
+        !self.production
+            || self
+                .engine
+                .as_ref()
+                .is_some_and(engine::Engine::directory_editable)
+    }
+    fn choosing_maintenance_scope(&self) -> bool {
+        self.scope_paths.is_some() && self.engine.is_none()
+    }
     fn px(&self, value: i32) -> i32 {
         dpi_scale(value, self.dpi.get())
     }
@@ -260,7 +285,7 @@ unsafe fn relayout(window: HWND, ui: &Ui) {
             .is_some_and(|engine| engine.finished.get());
     for &(id, bounds) in CONTROL_LAYOUT {
         let [x, y, mut width, height] = control_geometry(id, bounds, ui.maintenance, finished);
-        if ui.production && id == PATH_EDIT as i32 {
+        if !ui.directory_editable() && id == PATH_EDIT as i32 {
             width = 522;
         }
         let control = GetDlgItem(window, id);
@@ -420,16 +445,16 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
                     "EDIT",
                     &ui.path.borrow(),
                     PATH_EDIT,
-                    [58, 174, if ui.production { 522 } else { 430 }, 20],
+                    [58, 174, if ui.directory_editable() { 430 } else { 522 }, 20],
                     ES_AUTOHSCROLL as u32
-                        | if ui.production {
-                            WS_DISABLED
-                        } else {
+                        | if ui.directory_editable() {
                             WS_TABSTOP
+                        } else {
+                            WS_DISABLED
                         },
                 );
                 SendMessageW(edit, EM_SETLIMITTEXT, 1023, 0);
-                if ui.production {
+                if !ui.directory_editable() {
                     SendMessageW(edit, EM_SETREADONLY, 1, 0);
                 }
                 ui.edit.set(edit);
@@ -442,7 +467,7 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
                     [44, 134, 240, 18],
                     0,
                 );
-                if !ui.production {
+                if ui.directory_editable() {
                     let browse = child(
                         window,
                         ui,
@@ -455,13 +480,34 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
                     style_button(browse, ui);
                 }
                 child(window, ui, "STATIC", "", 103, [44, 248, 544, 18], 0);
-                let scope = if ui.production {
-                    "Installs for all users."
+                if ui.scope_paths.is_some() {
+                    let toggle = child(
+                        window,
+                        ui,
+                        "BUTTON",
+                        if ui.choosing_maintenance_scope() {
+                            "Manage the &all-users installation"
+                        } else {
+                            "Install for &all users"
+                        },
+                        SCOPE_TOGGLE,
+                        [44, 210, 280, 24],
+                        WS_TABSTOP | BS_AUTOCHECKBOX as u32,
+                    );
+                    style_button(toggle, ui);
                 } else {
-                    "Preview only; no application is installed."
-                };
-                child(window, ui, "STATIC", scope, 107, [44, 210, 550, 18], 0);
-                let space = if ui.production {
+                    let scope = if ui.engine.as_ref().is_some_and(engine::Engine::per_user) {
+                        "Installs for the current user."
+                    } else if ui.production {
+                        "Installs for all users."
+                    } else {
+                        "Preview only; no application is installed."
+                    };
+                    child(window, ui, "STATIC", scope, 107, [44, 210, 550, 18], 0);
+                }
+                let space = if ui.choosing_maintenance_scope() {
+                    String::new()
+                } else if ui.production {
                     branding::required_space_text(ui.branding.required_kib)
                 } else {
                     "Space required: preview only".into()
@@ -476,6 +522,8 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
                     "Close"
                 } else if ui.maintenance {
                     "&Launch"
+                } else if ui.choosing_maintenance_scope() {
+                    "&Next"
                 } else {
                     "&Install"
                 },
@@ -527,6 +575,14 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
                     0,
                 );
             }
+            if ui.maintenance && ui.engine.is_some() {
+                let scope = if ui.engine.as_ref().is_some_and(engine::Engine::per_user) {
+                    "Current-user installation"
+                } else {
+                    "All-users installation"
+                };
+                child(window, ui, "STATIC", scope, 111, [44, 244, 550, 18], 0);
+            }
             if ui.engine.is_some() {
                 let status = child(window, ui, "STATIC", "", 106, [44, 134, 550, 88], 0);
                 ShowWindow(status, SW_HIDE);
@@ -566,7 +622,7 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT => {
             let dc = w as HDC;
             let edit = l as HWND == ui.edit.get();
-            let fixed_path = edit && ui.production;
+            let fixed_path = edit && !ui.directory_editable();
             SetTextColor(
                 dc,
                 if fixed_path {
@@ -609,6 +665,28 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
             }
             match w & 0xffff {
                 BROWSE => controls::browse(window, ui),
+                SCOPE_TOGGLE => {
+                    if let Some(paths) = &ui.scope_paths {
+                        let all_users = scope_checked(window);
+                        let path = if all_users {
+                            &paths.all_users
+                        } else {
+                            &paths.current_user
+                        };
+                        SetWindowTextW(ui.edit.get(), wide(path).as_ptr());
+                        SetWindowTextW(GetDlgItem(window, 103), wide("").as_ptr());
+                        InvalidateRect(GetDlgItem(window, SCOPE_TOGGLE as i32), null(), 0);
+                    }
+                }
+                id if id == IDOK as usize && ui.choosing_maintenance_scope() => {
+                    ui.action.set(if scope_checked(window) {
+                        "/ALLUSERS"
+                    } else {
+                        "/CURRENTUSER"
+                    });
+                    ui.accepted.set(true);
+                    DestroyWindow(window);
+                }
                 id if ui.maintenance && (id == IDOK as usize || id == 105 || id == 104) => {
                     ui.action.set(if id == IDOK as usize {
                         "launch"
@@ -658,12 +736,12 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
                             SetFocus(ui.edit.get());
                             return 0;
                         }
-                        *ui.path.borrow_mut() = path;
                         if let Some(engine) = &ui.engine {
-                            engine.start(window, "install", &ui.path.borrow(), ui);
+                            engine.start(window, "install", &path, ui);
                             engine_controls(window, ui);
                             return 0;
                         }
+                        *ui.path.borrow_mut() = path;
                         ui.accepted.set(true);
                     }
                     DestroyWindow(window);
@@ -724,6 +802,10 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
         WM_ERASEBKGND => 1,
         _ => DefWindowProcW(window, msg, w, l),
     }
+}
+
+unsafe fn scope_checked(window: HWND) -> bool {
+    SendMessageW(GetDlgItem(window, SCOPE_TOGGLE as i32), BM_GETCHECK, 0, 0) == BST_CHECKED as isize
 }
 
 unsafe fn engine_controls(window: HWND, ui: &Ui) {
@@ -796,7 +878,7 @@ unsafe fn engine_controls(window: HWND, ui: &Ui) {
 }
 
 unsafe fn show(
-    path: String,
+    destination: Destination,
     icon: &str,
     complete: bool,
     success: bool,
@@ -828,6 +910,11 @@ unsafe fn show(
     let high_contrast = contrast.dwFlags & HCF_HIGHCONTRASTON != 0;
     let light = light_mode();
     let dpi = GetDpiForSystem() as i32;
+    let (path, scope_paths) = match destination {
+        Destination::Fixed(path) => (path, None),
+        #[cfg(feature = "installer")]
+        Destination::Scoped(paths) => (paths.current_user.clone(), Some(paths)),
+    };
     let mut ui = Box::new(Ui {
         branding: branding::current(),
         dpi: Cell::new(dpi),
@@ -858,6 +945,7 @@ unsafe fn show(
         accepted: Cell::new(false),
         done: Cell::new(false),
         path: RefCell::new(path),
+        scope_paths,
         high_contrast,
         light,
         maintenance,
@@ -965,7 +1053,7 @@ unsafe fn show(
     } else if let Some(engine) = &ui.engine {
         Ok(Some(engine.code.get().to_string()))
     } else if ui.accepted.get() {
-        Ok(Some(if maintenance {
+        Ok(Some(if maintenance || ui.choosing_maintenance_scope() {
             ui.action.get().to_owned()
         } else {
             ui.path.borrow().clone()
@@ -992,7 +1080,15 @@ pub unsafe extern "C" fn Choose(
     }
     let path = pop(stack, size as usize);
     let icon = pop(stack, size as usize);
-    let (status, selected) = match show(path, &icon, false, true, false, false, None) {
+    let (status, selected) = match show(
+        Destination::Fixed(path),
+        &icon,
+        false,
+        true,
+        false,
+        false,
+        None,
+    ) {
         Ok(Some(path)) => ("install".to_owned(), path),
         Ok(None) => ("cancel".to_owned(), String::new()),
         Err(code) => (
@@ -1020,7 +1116,7 @@ pub unsafe extern "C" fn Complete(
     let status = pop(stack, size as usize);
     let icon = pop(stack, size as usize);
     let _ = show(
-        String::new(),
+        Destination::Fixed(String::new()),
         &icon,
         true,
         status == "success",
@@ -1050,7 +1146,7 @@ pub unsafe extern "C" fn Select(
     let path = pop(stack, size as usize);
     let maintenance = mode == "maintenance" || mode == "maintenance-preview";
     let (status, selected) = match show(
-        path.clone(),
+        Destination::Fixed(path.clone()),
         "@103",
         false,
         true,

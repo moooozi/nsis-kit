@@ -64,6 +64,8 @@ pub(super) struct Engine {
     pub status: RefCell<String>,
     pub action: Cell<&'static str>,
     restart: bool,
+    per_user: bool,
+    directory_editable: bool,
     worker_arguments: String,
 }
 
@@ -82,8 +84,16 @@ impl Engine {
             status: RefCell::new(String::new()),
             action: Cell::new("install"),
             restart,
+            per_user: false,
+            directory_editable: false,
             worker_arguments,
         }
+    }
+    pub fn directory_editable(&self) -> bool {
+        self.directory_editable
+    }
+    pub fn per_user(&self) -> bool {
+        self.per_user
     }
     pub fn active(&self) -> bool {
         self.pending.get() || !self.process.get().is_null()
@@ -92,6 +102,38 @@ impl Engine {
         self.active() || self.finished.get()
     }
     pub unsafe fn start(&self, window: HWND, action: &'static str, directory: &str, ui: &Ui) {
+        let (per_user, scope_argument) = if ui.scope_paths.is_some() {
+            if scope_checked(window) {
+                (false, "/ALLUSERS")
+            } else {
+                (true, "/CURRENTUSER")
+            }
+        } else {
+            (self.per_user, "")
+        };
+        #[cfg(feature = "installer")]
+        if self.directory_editable {
+            let default_path = ui.path.borrow();
+            let machine_parent = if per_user {
+                ""
+            } else {
+                let machine_path = ui
+                    .scope_paths
+                    .as_ref()
+                    .map_or(default_path.as_str(), |paths| &paths.all_users);
+                Path::new(machine_path)
+                    .parent()
+                    .and_then(Path::to_str)
+                    .unwrap_or("")
+            };
+            let error = GetDlgItem(window, 103);
+            if let Err(message) = destination::validate(directory, machine_parent, false) {
+                SetWindowTextW(error, wide(message).as_ptr());
+                SetFocus(ui.edit.get());
+                return;
+            }
+            SetWindowTextW(error, wide("").as_ptr());
+        }
         let restore_foreground = GetForegroundWindow() == window;
         self.restore_foreground.set(restore_foreground);
         for name in [
@@ -105,13 +147,18 @@ impl Engine {
         }
         self.action.set(action);
         self.pending.set(true);
-        *self.status.borrow_mut() = "Waiting for Windows permission…".into();
+        *self.status.borrow_mut() = if per_user {
+            "Starting Setup..."
+        } else {
+            "Waiting for Windows permission…"
+        }
+        .into();
         // Paint the transition before ShellExecute enters the UAC modal loop.
         engine_controls(window, ui);
         InvalidateRect(window, null(), 0);
         UpdateWindow(window);
         let args = format!(
-            "/S /WORKER /ACTION={action} /UIHWND={} {} {} {} /D={directory}",
+            "/S /WORKER /ACTION={action} /UIHWND={} {scope_argument} {} {} {} /D={directory}",
             window as usize,
             self.worker_arguments,
             if self.restart { "/RESTARTAPP" } else { "" },
@@ -123,7 +170,7 @@ impl Engine {
         );
         let result = std::env::current_exe()
             .map_err(|_| ERROR_FILE_NOT_FOUND)
-            .and_then(|exe| execute(window, &exe.to_string_lossy(), &args, SW_HIDE));
+            .and_then(|exe| execute(window, &exe.to_string_lossy(), &args, SW_HIDE, !per_user));
         // A successful launch hands foreground permission to the worker. It must
         // explicitly hand it back; the unelevated caller cannot reclaim it alone.
         if restore_foreground && result.is_err() {
@@ -256,7 +303,13 @@ impl Drop for Engine {
 
 /// Start this same executable through Windows' elevation broker. The fixture
 /// build has a separate target directory and NEVER requests elevation.
-unsafe fn execute(parent: HWND, executable: &str, args: &str, show: i32) -> Result<HANDLE, u32> {
+unsafe fn execute(
+    parent: HWND,
+    executable: &str,
+    args: &str,
+    show: i32,
+    elevate: bool,
+) -> Result<HANDLE, u32> {
     struct Apartment(bool);
     impl Drop for Apartment {
         fn drop(&mut self) {
@@ -272,10 +325,10 @@ unsafe fn execute(parent: HWND, executable: &str, args: &str, show: i32) -> Resu
     if std::env::var("NATIVE_INSTALLER_FIXTURE_UAC").as_deref() == Ok("cancel") {
         return Err(ERROR_CANCELLED);
     }
-    let verb = wide(if cfg!(feature = "fixture-engine") {
-        "open"
-    } else {
+    let verb = wide(if elevate && !cfg!(feature = "fixture-engine") {
         "runas"
+    } else {
+        "open"
     });
     let executable = wide(executable);
     #[cfg(feature = "fixture-engine")]
@@ -324,14 +377,17 @@ pub unsafe extern "C" fn Run(
     let directory = pop(stack, size as usize);
     let restart = pop(stack, size as usize) == "1";
     let worker_arguments = pop(stack, size as usize);
+    let mut engine = Engine::new(restart, worker_arguments);
+    engine.per_user = mode.ends_with("-user");
+    engine.directory_editable = mode.starts_with("install-editable");
     let code = match show(
-        directory,
+        Destination::Fixed(directory),
         "@103",
         false,
         true,
-        mode == "maintenance",
+        mode.starts_with("maintenance"),
         true,
-        Some(Engine::new(restart, worker_arguments)),
+        Some(engine),
     ) {
         Ok(Some(code)) => code,
         Ok(None) => "1".into(),
@@ -356,7 +412,7 @@ pub unsafe extern "C" fn Execute(
     }
     let executable = pop(stack, size as usize);
     let args = pop(stack, size as usize);
-    let (message, code) = match execute(parent, &executable, &args, SW_SHOWNORMAL) {
+    let (message, code) = match execute(parent, &executable, &args, SW_SHOWNORMAL, true) {
         Ok(process) => {
             let wait = WaitForSingleObject(process, INFINITE);
             let mut code = 2;
@@ -493,4 +549,52 @@ pub unsafe extern "C" fn Report(
         1000,
         &mut result,
     );
+}
+
+/// Show an install form with a scope toggle, or select between two installations.
+/// # Safety
+/// Called only through the Unicode NSIS stack ABI.
+#[cfg(feature = "installer")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn RunScoped(
+    _: HWND,
+    size: i32,
+    _: *mut u16,
+    stack: *mut *mut Stack,
+    _: *mut c_void,
+) {
+    if size <= 0 {
+        return;
+    }
+    let mode = pop(stack, size as usize);
+    let paths = ScopePaths {
+        current_user: pop(stack, size as usize),
+        all_users: pop(stack, size as usize),
+    };
+    let restart = pop(stack, size as usize) == "1";
+    let worker_arguments = pop(stack, size as usize);
+    let select_scope = mode == "select";
+    let engine = if select_scope {
+        None
+    } else {
+        let mut engine = Engine::new(restart, worker_arguments);
+        engine.directory_editable = mode == "install-editable";
+        Some(engine)
+    };
+    let result = match show(
+        Destination::Scoped(paths),
+        "@103",
+        false,
+        true,
+        false,
+        true,
+        engine,
+    ) {
+        Ok(Some(result)) => result,
+        Ok(None) if select_scope => String::new(),
+        Ok(None) => "1".into(),
+        Err(_) if select_scope => "error".into(),
+        Err(_) => "2".into(),
+    };
+    push(stack, size as usize, &result);
 }
