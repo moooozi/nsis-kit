@@ -80,7 +80,7 @@ Signing and release publication belong to the consumer.
 and supports manual runs. It compiles the `installer` feature for
 `i686-pc-windows-msvc`, loads the DLL in the export checker and rejects fixture
 code. The result is published with build provenance as a prerelease named
-`dll-<full-toolkit-commit>`, containing `native_nsis_ui.dll` and `plugin.json`.
+`dll-<full-toolkit-commit>`, containing `nsiskit_ui.dll` and `plugin.json`.
 Existing DLL releases are never overwritten and are not marked as the latest
 stable release. Consumers use the exact toolkit commit, not a moving branch or
 latest release; binaries remain available without Actions artifact expiry.
@@ -108,9 +108,8 @@ logo area and retains the SVG's `preserveAspectRatio` setting.
 
 The installer opens unelevated. Install/Reinstall/Uninstall request permission
 through a same-EXE worker. Launch remains unelevated. The custom window persists
-through permission, stage progress, errors and completion. Maintenance shows the
+through permission, native NSIS progress, errors and completion. Maintenance shows the
 installed/setup versions and selects Upgrade, Reinstall or Downgrade wording.
-It instructs users to close all app instances before replacement or uninstall.
 
 ## Lifecycle hooks
 
@@ -137,21 +136,19 @@ Hooks run in the elevated worker except read-only discovery. On failure, set
 needed by a hook must exist in the corresponding installer/uninstaller namespace.
 Hooks are ordinary NSIS macros, not string commands supplied at runtime.
 
-Application-specific progress labels are passed through `Progress`, not embedded
-in the DLL. For example, a consumer can define this before including `setup.nsh`:
+Use ordinary NSIS `DetailPrint` for application-specific stage messages:
 
 ```nsis
 !macro AfterInstall
-  !insertmacro Progress 85 "Configuring Example App integrations..."
+  DetailPrint "Configuring Example App integrations..."
   ; Perform and check this application's integration work here.
 !macroend
 ```
 
-Choose monotonically increasing percentages within the stage being extended:
-`PreflightInstall` and then `PrepareApplication` run after 5 (before either replacement path), `BeforeReplace`
-after 20 for protocol-aware updates, `InstallFiles` after 40, and
-`AfterInstall` after 75, before the shared final 100 report. Shared stage labels
-remain product-neutral. `APP_DESCRIPTION` and `APP_SUCCESS` supply product copy.
+Existing hooks can still use `Progress` with a percentage and text. The
+compatibility macro passes the text to `DetailPrint`; the worker's native
+progress control supplies the percentage. `APP_DESCRIPTION` and `APP_SUCCESS`
+supply product copy.
 
 Ownership validation precedes `PreflightInstall` and `PrepareApplication`.
 The latter may communicate with the app but must not mutate the installation.
@@ -302,16 +299,18 @@ with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path, 0,
 
 ## Plugin interface and compatibility
 
-The plugin is `native_nsis_ui.dll`. `Configure` takes product name, description,
+The plugin is `nsiskit_ui.dll`. `Configure` takes product name, description,
 executable basename, successful-installation text and optional extracted SVG path,
-returning an empty string or an error. Configuration is per process, so every
-frontend/worker initializes it. Assets are supplied at runtime; rebuilding the
+returning an empty string or an error. Configuration is per process. The frontend initializes the SVG and UI
+branding, and the worker sets executable metadata when it needs to restart the app. Assets are supplied at runtime; rebuilding the
 DLL for a different product is unnecessary. ICO resources remain in the NSIS EXE.
 Preview entry points also require configuration to use consumer branding.
 
-`Run` / `Execute` / `Report` implement frontend-worker presentation. Success is
-determined from the worker process exit code, never a progress message. Progress
-is stage-based. Foreground, renderer and operation diagnostic properties use the
+`Run` / `Execute` / `Report` implement frontend-worker presentation. The
+worker's hidden NSIS progress page provides its actual progress and status.
+Command-line installs without a frontend stay silent. Success is determined
+from the worker process exit code, never a progress message. Foreground,
+renderer and operation diagnostic properties use the
 `NativeInstaller.Nsis*` prefix; the window class is `NativeNSISInstaller`.
 
 `ConfigureMaintenance` accepts the NSIS-selected presentation action
@@ -452,10 +451,39 @@ identity, ownership data and supported updater-client contracts consistent when
 updating the pinned toolkit. Build the configured consumer with `build.py` and
 validate its app hooks alongside the toolkit tests.
 
+## Operation locking
+
+Install and uninstall workers reserve the app's registration key and scope
+while making changes. A matching installer can delegate removal to a private
+copy of the installed uninstaller while retaining the reservation.
+
+## Running applications
+
+The kit registers the installed executable with Windows Restart Manager before
+replacing or removing it. If it is in use, interactive Setup or uninstall asks
+before attempting a normal shutdown. Silent operations attempt the same shutdown
+without a prompt. The kit stops before modifying installed files if Windows
+cannot release the executable. Apps can still use `PrepareApplication` to
+coordinate a product-specific update handoff before this check.
+
+## Compression
+
+Consumers choose compression in their entry-point script with
+`SetCompressor` before including `setup.nsh`. The kit leaves compression
+settings to NSIS and the consumer script for both Setup and uninstall.
+
 ## Uninstall behavior
 
-Direct uninstall uses NSIS's native confirmation/progress pages and closes on
-success. Cancellation is available before removal; `/S` skips confirmation.
+The builder renders `uninstall.svg` to a temporary ICO with 16, 24, 32, 48,
+and 64-pixel frames. Consumers get this icon by running the kit's `build.py`.
+Set `APP_UNINSTALL_ICON` to supply your own ICO, or compile directly with
+`makensis` without an icon definition to use the stock icon.
+The Windows GitHub-hosted runner images include ImageMagick. For local
+builds, make sure ImageMagick 7's `magick` command is on PATH.
+
+The generated uninstaller uses stock NSIS, including its System plug-in for
+Windows API calls. It does not bundle the kit's UI DLL. Direct uninstall uses
+NSIS's confirmation and progress pages and closes on success. Cancellation is available before removal; `/S` skips confirmation.
 `UninstallString` and `QuietUninstallString` contain the quoted
 `$INSTDIR\uninstall.exe` path followed by `/S`, avoiding a second Windows confirmation. Direct launches
 without `/S` are interactive. Automatic replacement explicitly uses `/S`.

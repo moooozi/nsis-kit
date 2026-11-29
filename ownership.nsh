@@ -174,11 +174,11 @@ Function CommitOwnership
   DeleteRegValue ${SCOPE_REGISTRY} "${APP_KEY}" "FileOwnershipProtocol"
   StrCpy $OwnedCount 0
   !insertmacro OwnedFiles PushOwnedFile
-  native_nsis_ui::WriteRegistryList /NOUNLOAD "$RegistryRoot" "${APP_KEY}" "OwnedFiles" "$OwnedCount"
+  nsiskit_ui::WriteRegistryList /NOUNLOAD "$RegistryRoot" "${APP_KEY}" "OwnedFiles" "$OwnedCount"
   Pop $Failure
   !insertmacro CheckResult
   Push "$RegistryRoot\${APP_KEY}"
-  native_nsis_ui::WriteRegistryList /NOUNLOAD "$RegistryRoot" "${APP_KEY}" "OwnedRegistryKeys" "1"
+  nsiskit_ui::WriteRegistryList /NOUNLOAD "$RegistryRoot" "${APP_KEY}" "OwnedRegistryKeys" "1"
   Pop $Failure
   !insertmacro CheckResult
   ClearErrors
@@ -220,7 +220,7 @@ Function PrepareOwnership
     Call Fail
   ${EndIf}
   FileWriteUTF16LE $OwnedHandle "NativeNSIS-Ownership-${OWNERSHIP_PROTOCOL}$\r$\n[Files]$\r$\n"
-  native_nsis_ui::ReadRegistryList /NOUNLOAD "$RegistryRoot" "${APP_KEY}" "OwnedFiles"
+  nsiskit_ui::ReadRegistryList /NOUNLOAD "$RegistryRoot" "${APP_KEY}" "OwnedFiles"
   Pop $Failure
   Pop $OwnedRemaining
   !insertmacro CheckResult
@@ -233,7 +233,7 @@ Function PrepareOwnership
     FileWriteUTF16LE $OwnedHandle "$OwnedPath$\r$\n"
   ${Loop}
   FileWriteUTF16LE $OwnedHandle "[RegistryKeys]$\r$\n"
-  native_nsis_ui::ReadRegistryList /NOUNLOAD "$RegistryRoot" "${APP_KEY}" "OwnedRegistryKeys"
+  nsiskit_ui::ReadRegistryList /NOUNLOAD "$RegistryRoot" "${APP_KEY}" "OwnedRegistryKeys"
   Pop $Failure
   Pop $OwnedRemaining
   !insertmacro CheckResult

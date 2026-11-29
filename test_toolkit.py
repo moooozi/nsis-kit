@@ -16,7 +16,13 @@ import winreg
 from ctypes import wintypes
 from pathlib import Path
 
-from build_support import HERE, build_plugin, find_makensis, verify_unelevated_manifest
+from build_support import (
+    HERE,
+    build_plugin,
+    find_makensis,
+    render_uninstall_icon,
+    verify_unelevated_manifest,
+)
 
 
 class ToolkitTests(unittest.TestCase):
@@ -32,6 +38,8 @@ class ToolkitTests(unittest.TestCase):
         cls.addClassCleanup(cls.remove_registration)
         engine = cls.base / "engine"
         engine.mkdir()
+        uninstall_icon = cls.base / "uninstall.ico"
+        render_uninstall_icon(uninstall_icon)
         for source in HERE.glob("*.nsh"):
             text = source.read_text(encoding="utf-8").replace("HKLM", "HKCU")
             text = text.replace("SetShellVarContext all", "SetShellVarContext current")
@@ -46,9 +54,26 @@ class ToolkitTests(unittest.TestCase):
 ''',
                 )
                 text = text.replace(
-                    '  native_nsis_ui::Launch /NOUNLOAD "$INSTDIR"\n  Pop $Failure',
+                    '  nsiskit_ui::Launch /NOUNLOAD "$INSTDIR"\n  Pop $Failure',
                     '  FileOpen $8 "$INSTDIR\\launch-requested" w\n  FileClose $8\n  StrCpy $Failure ""',
                 )
+            if source.name == "uninstall.nsh":
+                # Exercise the relaunch and exit-code path without requesting UAC.
+                start = text.index("Function un.ReadElevation\n")
+                end = text.index("FunctionEnd\n", start)
+                text = text[:start] + r'''Function un.ReadElevation
+  ${un.GetParameters} $0
+  ${un.GetOptions} "$0" "/KIT-PARENT-LOCK" $1
+  IfErrors 0 fixture_elevated
+  ${un.GetOptions} "$0" "/FIXTURE-ELEVATED" $1
+  IfErrors 0 fixture_elevated
+  StrCpy $0 0
+  Return
+fixture_elevated:
+  StrCpy $0 1
+''' + text[end:]
+                text = text.replace('w "runas"', 'w "open"')
+                text = text.replace('StrCpy $0 "_?=', 'StrCpy $0 "/FIXTURE-ELEVATED _?=')
             (engine / source.name).write_text(text, encoding="utf-8")
         source = (HERE / "examples/desktop/setup.nsi").read_text(encoding="utf-8")
         source = source.replace(r"$PROGRAMFILES64\Example App", str(cls.directory))
@@ -93,6 +118,7 @@ class ToolkitTests(unittest.TestCase):
                 f"-DPAYLOAD_EXE={application}",
                 f"-DOUTPUT={cls.exe}",
                 f"-DPLUGIN_DIRECTORY={dll.parent}",
+                f"-DUNINSTALL_ICON={uninstall_icon}",
                 str(script),
             ],
             check=True,
@@ -155,6 +181,9 @@ Var ExampleValue
   !insertmacro Progress 85 "Preparing Example App data..."
 !macroend
 !macro BeforeUninstall PREFIX
+  IfFileExists "$PLUGINSDIR\nsiskit_ui.dll" 0 +3
+    SetErrorLevel 2
+    Quit
   FileOpen $8 "$INSTDIR\uninstall-observed" w
   FileClose $8
 !macroend
@@ -180,6 +209,7 @@ Var ExampleValue
                 f"-DPAYLOAD_EXE={application}",
                 f"-DOUTPUT={cls.hooked}",
                 f"-DPLUGIN_DIRECTORY={dll.parent}",
+                f"-DUNINSTALL_ICON={uninstall_icon}",
                 str(script),
             ],
             check=True,
@@ -428,6 +458,30 @@ Var ExampleValue
         self.assertEqual(subprocess.run(command, check=False, timeout=30).returncode, 0)
         self.assertFalse((self.directory / "example.exe").exists())
         self.assertEqual(sentinel.read_bytes(), b"keep user data")
+
+    def test_held_operation_lock_blocks_update_and_uninstall(self):
+        self.run_setup()
+        executable = self.directory / "example.exe"
+        before = executable.read_bytes()
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+        kernel.CreateMutexW.restype = wintypes.HANDLE
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        name = "Global\\NSISKit:" + self.key.replace("\\", "|") + ":machine"
+        lock = kernel.CreateMutexW(None, False, name)
+        self.assertTrue(lock)
+        try:
+            self.run_setup("/AUTOMATIC", expected=2)
+            shutil.copyfile(self.directory / "uninstall.exe", self.uninstaller)
+            command = (
+                subprocess.list2cmdline([str(self.uninstaller), "/S"])
+                + f" _?={self.directory}"
+            )
+            self.assertEqual(subprocess.run(command, timeout=30).returncode, 2)
+            self.assertEqual(executable.read_bytes(), before)
+        finally:
+            kernel.CloseHandle(lock)
+        self.run_setup("/AUTOMATIC")
 
     def test_absent_or_unknown_ownership_protocol_runs_the_installed_uninstaller(self):
         self.run_setup()

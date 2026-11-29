@@ -57,12 +57,10 @@ pub(super) unsafe fn paint(window: HWND, ui: &Ui) -> LRESULT {
     text(
         dc,
         ui,
-        if ui.engine.as_ref().is_some_and(|engine| engine.started()) {
+        if ui.maintenance || ui.engine.as_ref().is_some_and(|engine| engine.started()) {
             ""
         } else if ui.choosing_maintenance_scope() {
             "Choose which installation to manage."
-        } else if ui.maintenance {
-            "Choose what you would like to do with your installation."
         } else {
             &ui.branding.description
         },

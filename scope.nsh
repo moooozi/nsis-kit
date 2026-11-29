@@ -31,16 +31,16 @@ Function SelectInstallScope
       ${If} $CurrentUserInstallation == ""
       ${AndIf} $ExistingKey == ""
         !ifdef APP_EDITABLE_DIRECTORY
-          native_nsis_ui::RunScoped /NOUNLOAD "install-editable" "$CurrentUserDirectory" "${APP_DIRECTORY}" "$RestartApp" "$WorkerArguments"
+          nsiskit_ui::RunScoped /NOUNLOAD "install-editable" "$CurrentUserDirectory" "${APP_DIRECTORY}" "$RestartApp" "$WorkerArguments"
         !else
-          native_nsis_ui::RunScoped /NOUNLOAD "install" "$CurrentUserDirectory" "${APP_DIRECTORY}" "$RestartApp" "$WorkerArguments"
+          nsiskit_ui::RunScoped /NOUNLOAD "install" "$CurrentUserDirectory" "${APP_DIRECTORY}" "$RestartApp" "$WorkerArguments"
         !endif
         Pop $0
         SetErrorLevel $0
         Quit
       ${ElseIf} $CurrentUserInstallation != ""
       ${AndIf} $ExistingKey != ""
-        native_nsis_ui::RunScoped /NOUNLOAD "select" "$CurrentUserDirectory" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+        nsiskit_ui::RunScoped /NOUNLOAD "select" "$CurrentUserDirectory" "$INSTDIR" "$RestartApp" "$WorkerArguments"
         Pop $InstallScope
         ${If} $InstallScope == "error"
           StrCpy $Failure "Unable to open Setup."
@@ -71,14 +71,14 @@ Function ValidateScopedDirectory
   ${If} $InstallScope == "/ALLUSERS"
     ${GetParent} "${APP_DIRECTORY}" $0
   ${Else}
-    native_nsis_ui::IsElevated /NOUNLOAD
+    nsiskit_ui::IsElevated /NOUNLOAD
     Pop $1
     ${If} $1 == 1
       StrCpy $Failure "Start Setup normally to install for the current user."
       Call Fail
     ${EndIf}
   ${EndIf}
-  native_nsis_ui::ValidateDirectory /NOUNLOAD "$INSTDIR" "$0" "$ExistingKey"
+  nsiskit_ui::ValidateDirectory /NOUNLOAD "$INSTDIR" "$0" "$ExistingKey"
   Pop $Failure
   !insertmacro CheckResult
   ${If} $ExistingKey == ""

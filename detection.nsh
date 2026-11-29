@@ -25,7 +25,7 @@ FunctionEnd
 Function InitializeSetup
   SetRegView 64
   StrCpy $RegistryRoot "HKLM:64"
-  Call ConfigureUI
+  Call CheckPluginInterface
   SetShellVarContext all
   ${IfNot} ${RunningX64}
   ${OrIfNot} ${AtLeastWin10}
@@ -33,6 +33,12 @@ Function InitializeSetup
     Call Fail
   ${EndIf}
   Call ReadOptions
+  ${If} $Worker == 1
+  ${OrIf} $Automatic == 1
+    SetSilent silent
+  ${EndIf}
+  IfSilent +2
+    Call ConfigureUI
   !ifdef APP_EDITABLE_DIRECTORY
     StrCpy $RequestedDirectory $INSTDIR
   !endif
@@ -43,13 +49,12 @@ Function InitializeSetup
     StrCpy $Action "install"
   ${EndIf}
   ${If} $Worker == 1
-    SetSilent silent
     !ifdef APP_USER_DIRECTORY
       ${If} $InstallScope == "/CURRENTUSER"
         StrCpy $0 1
       ${Else}
     !endif
-    native_nsis_ui::IsElevated /NOUNLOAD
+    nsiskit_ui::IsElevated /NOUNLOAD
     Pop $0
     !ifdef APP_USER_DIRECTORY
       ${EndIf}
@@ -58,9 +63,7 @@ Function InitializeSetup
       StrCpy $Failure "The installation worker requires Windows administrator permission."
       Call Fail
     ${EndIf}
-
-  ${ElseIf} $Automatic == 1
-    SetSilent silent
+    !insertmacro AcquireOperationLock WordReplace Fail
   ${EndIf}
   Call ReadInstallation
   !ifdef APP_USER_DIRECTORY
@@ -108,13 +111,13 @@ Function InitializeSetup
       ${Else}
         StrCpy $1 "reinstall"
       ${EndIf}
-      native_nsis_ui::ConfigureMaintenance /NOUNLOAD "$1" "$ExistingVersion" "${VERSION}"
+      nsiskit_ui::ConfigureMaintenance /NOUNLOAD "$1" "$ExistingVersion" "${VERSION}"
       Pop $Failure
       !insertmacro CheckResult
       !ifdef APP_USER_DIRECTORY
-        native_nsis_ui::Run /NOUNLOAD "maintenance$UserMode" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+        nsiskit_ui::Run /NOUNLOAD "maintenance$UserMode" "$INSTDIR" "$RestartApp" "$WorkerArguments"
       !else
-        native_nsis_ui::Run /NOUNLOAD "maintenance" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+        nsiskit_ui::Run /NOUNLOAD "maintenance" "$INSTDIR" "$RestartApp" "$WorkerArguments"
       !endif
       Pop $0
       SetErrorLevel $0
@@ -132,12 +135,12 @@ Function InitializeSetup
       IfSilent selection_done
       !ifdef APP_USER_DIRECTORY
         !ifdef APP_EDITABLE_DIRECTORY
-          native_nsis_ui::Run /NOUNLOAD "install-editable$UserMode" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+          nsiskit_ui::Run /NOUNLOAD "install-editable$UserMode" "$INSTDIR" "$RestartApp" "$WorkerArguments"
         !else
-          native_nsis_ui::Run /NOUNLOAD "install$UserMode" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+          nsiskit_ui::Run /NOUNLOAD "install$UserMode" "$INSTDIR" "$RestartApp" "$WorkerArguments"
         !endif
       !else
-        native_nsis_ui::Run /NOUNLOAD "install" "$INSTDIR" "$RestartApp" "$WorkerArguments"
+        nsiskit_ui::Run /NOUNLOAD "install" "$INSTDIR" "$RestartApp" "$WorkerArguments"
       !endif
       Pop $0
       SetErrorLevel $0
@@ -165,7 +168,7 @@ selection_done:
         Quit
       ${EndIf}
     !endif
-    native_nsis_ui::Execute /NOUNLOAD "$EXEPATH" "/S /WORKER /ACTION=$Action $0 /D=$INSTDIR"
+    nsiskit_ui::Execute /NOUNLOAD "$EXEPATH" "/S /WORKER /ACTION=$Action $0 /D=$INSTDIR"
     Pop $Failure
     Pop $0
     !insertmacro CheckResult

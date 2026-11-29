@@ -14,6 +14,8 @@ mod controls;
 mod destination;
 mod engine;
 #[cfg(feature = "installer")]
+mod nsis_progress;
+#[cfg(feature = "installer")]
 mod installer;
 #[cfg(feature = "installer")]
 mod launch;
@@ -569,19 +571,19 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
                     window,
                     ui,
                     "STATIC",
-                    &ui.branding.maintenance.description(&ui.branding.name),
+                    &ui.branding.maintenance.version_details(),
                     109,
-                    [44, 134, 550, 116],
+                    [44, 134, 550, 36],
                     0,
                 );
             }
             if ui.maintenance && ui.engine.is_some() {
                 let scope = if ui.engine.as_ref().is_some_and(engine::Engine::per_user) {
-                    "Current-user installation"
+                    "Installed for current user"
                 } else {
-                    "All-users installation"
+                    "Installed for all users"
                 };
-                child(window, ui, "STATIC", scope, 111, [44, 244, 550, 18], 0);
+                child(window, ui, "STATIC", scope, 111, [44, 182, 550, 18], 0);
             }
             if ui.engine.is_some() {
                 let status = child(window, ui, "STATIC", "", 106, [44, 134, 550, 88], 0);

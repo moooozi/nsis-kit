@@ -39,6 +39,7 @@ fn main() {
                 c"RunScoped",
                 c"Execute",
                 c"Report",
+                c"WatchWorkerProgress",
                 c"IsElevated",
                 c"UninstallOptions",
                 c"HandoffForeground",

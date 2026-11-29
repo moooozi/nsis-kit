@@ -27,7 +27,7 @@ Function .onInit
   !else
     StrCpy $0 ""
   !endif
-  native_nsis_ui::Configure /NOUNLOAD "Example App" "A harmless preview of the native installer UI." "example.exe" "Example App preview completed successfully." "$0"
+  nsiskit_ui::Configure /NOUNLOAD "Example App" "A harmless preview of the native installer UI." "example.exe" "Example App preview completed successfully." "$0"
   Pop $0
   ${If} $0 != ""
     MessageBox MB_OK|MB_ICONSTOP "$0"
@@ -36,7 +36,7 @@ Function .onInit
   ${EndIf}
   !ifdef MAINTENANCE_PREVIEW
     ; Visual-only fixture: actions return exit codes, never launch/remove/install.
-    native_nsis_ui::Select /NOUNLOAD "maintenance-preview" "$PROGRAMFILES64\Example App"
+    nsiskit_ui::Select /NOUNLOAD "maintenance-preview" "$PROGRAMFILES64\Example App"
     Pop $0
     Pop $PreviewPath
     ${If} $0 == "launch"
@@ -52,7 +52,7 @@ Function .onInit
   !endif
 
   ClearErrors
-  native_nsis_ui::Choose /NOUNLOAD "$PROGRAMFILES64\Example App" "@103"
+  nsiskit_ui::Choose /NOUNLOAD "$PROGRAMFILES64\Example App" "@103"
   IfErrors plugin_load_failed
   Pop $0
   Pop $PreviewPath
@@ -76,9 +76,9 @@ Section "Harmless temporary fixture"
   SetOutPath "$PLUGINSDIR"
   File "${__FILEDIR__}\fixture.txt"
   ${If} ${Errors}
-    native_nsis_ui::Complete /NOUNLOAD "error" "@103"
+    nsiskit_ui::Complete /NOUNLOAD "error" "@103"
     SetErrorLevel 2
     Quit
   ${EndIf}
-  native_nsis_ui::Complete /NOUNLOAD "success" "@103"
+  nsiskit_ui::Complete /NOUNLOAD "success" "@103"
 SectionEnd

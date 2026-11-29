@@ -31,7 +31,7 @@ Function RemoveInstalledVersion
     Call Fail
   ${EndIf}
   ClearErrors
-  ExecWait '"$PLUGINSDIR\previous-uninstall.exe" /S _?=$INSTDIR' $0
+  ExecWait '"$PLUGINSDIR\previous-uninstall.exe" /S /KIT-PARENT-LOCK _?=$INSTDIR' $0
   ${If} ${Errors}
   ${OrIf} $0 != 0
     StrCpy $Failure "The previous uninstaller failed or was canceled. No new files have been installed."
@@ -52,8 +52,9 @@ FunctionEnd
 
 Section "${APP_NAME}"
   !insertmacro HandoffForeground
-  !insertmacro Progress 5 "Preparing ${APP_NAME}..."
+  DetailPrint "Preparing ${APP_NAME}..."
   ${If} $Action == "uninstall"
+    Call CloseRunningApplication
     ${If} $ExistingKind == "native"
       Call RemoveInstalledVersion
     ${Else}
@@ -67,19 +68,20 @@ Section "${APP_NAME}"
   !insertmacro PreflightInstall
   !insertmacro PrepareApplication
   ${If} $ExistingKey != ""
+    Call CloseRunningApplication
     ${If} $ExistingKind != "native"
-      !insertmacro Progress 20 "Removing the previous installation..."
+      DetailPrint "Removing the previous installation..."
       !insertmacro RemovePrevious
     ${ElseIf} $OwnershipSupported == 1
-      !insertmacro Progress 20 "Preparing the existing installation..."
+      DetailPrint "Preparing the existing installation..."
       !insertmacro BeforeReplace
       Call RemoveObsoleteFiles
     ${Else}
-      !insertmacro Progress 20 "Removing the previous installation..."
+      DetailPrint "Removing the previous installation..."
       Call RemoveInstalledVersion
     ${EndIf}
   ${EndIf}
-  !insertmacro Progress 40 "Installing application files..."
+  DetailPrint "Installing application files..."
   ; Try mode returns extraction errors to our same-window UI instead of opening
   ; a second NSIS retry/ignore dialog. Every failed write stops the installation.
   SetOverwrite try
@@ -98,13 +100,12 @@ Section "${APP_NAME}"
     Call Fail
   ${EndIf}
   SetOutPath "$TEMP"
-  !insertmacro Progress 75 "Registering ${APP_NAME}..."
+  DetailPrint "Registering ${APP_NAME}..."
   Call RegisterInstallation
   !insertmacro AfterInstall
   Call CommitOwnership
   ${If} $RestartApp == 1
     Call Launch
   ${EndIf}
-  !insertmacro Progress 100 "Installation complete."
   SetErrorLevel 0
 SectionEnd

@@ -4,11 +4,13 @@ import argparse
 import os
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from build_support import (
     build_lock,
     build_plugin,
     find_makensis,
+    render_uninstall_icon,
     verify_payload_architecture,
     verify_unelevated_manifest,
 )
@@ -48,7 +50,9 @@ def main():
     )
     verify_payload_architecture(payload)
     output.parent.mkdir(parents=True, exist_ok=True)
-    with build_lock(args.target_dir):
+    with TemporaryDirectory(prefix="nsis-kit-") as temporary, build_lock(args.target_dir):
+        uninstall_icon = Path(temporary) / "uninstall.ico"
+        render_uninstall_icon(uninstall_icon)
         dll = (
             verify_artifact(args.plugin_artifact)
             if args.plugin_artifact is not None
@@ -65,6 +69,7 @@ def main():
                 f"-DPAYLOAD_EXE={payload}",
                 f"-DOUTPUT={output}",
                 f"-DPLUGIN_DIRECTORY={dll.parent}",
+                f"-DUNINSTALL_ICON={uninstall_icon}",
                 str(script),
             ],
             check=True,

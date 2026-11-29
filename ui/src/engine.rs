@@ -278,10 +278,17 @@ impl Engine {
         }
         let status = String::from_utf16_lossy(&value[..value.len() - 1]);
         if self.pending.get() && self.pid.get() == 0 {
-            *self.pending_report.borrow_mut() = Some((sender, progress, status));
+            let mut pending = self.pending_report.borrow_mut();
+            if !pending.as_ref().is_some_and(|(pid, percent, _)| {
+                *pid == sender && *percent == 1000 && progress <= 100
+            }) {
+                *pending = Some((sender, progress, status));
+            }
             return false;
         }
-        if sender != self.pid.get() as usize {
+        if sender != self.pid.get() as usize
+            || (progress <= 100 && self.status.borrow().starts_with("Error: "))
+        {
             return false;
         }
         *self.status.borrow_mut() = status;
@@ -530,7 +537,12 @@ pub unsafe extern "C" fn Report(
     if window.is_null() || (progress > 100 && progress != 1000) {
         return;
     }
-    let value = wide(&status);
+    report_to_frontend(window, progress, &status);
+}
+
+#[cfg(feature = "installer")]
+pub(super) unsafe fn report_to_frontend(window: HWND, progress: usize, status: &str) {
+    let value = wide(status);
     if value.len() > 2048 {
         return;
     }

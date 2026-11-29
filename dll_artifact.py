@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 TOOLKIT = Path(__file__).resolve().parent
-DLL_NAME = "native_nsis_ui.dll"
+DLL_NAME = "nsiskit_ui.dll"
 TARGET = "i686-pc-windows-msvc"
 
 

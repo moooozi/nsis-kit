@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import struct
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
@@ -49,6 +50,29 @@ def find_makensis():
     return compiler
 
 
+def render_uninstall_icon(output):
+    magick = shutil.which("magick")
+    if not magick:
+        raise SystemExit("Install ImageMagick 7 and put magick on PATH.")
+    sizes = (16, 24, 32, 48, 64)
+    directory = bytearray(struct.pack("<HHH", 0, 1, len(sizes)))
+    offset = len(directory) + 16 * len(sizes)
+    frames = []
+    for size in sizes:
+        frame = subprocess.check_output(
+            [
+                magick, "-background", "none", "-size", f"{size}x{size}",
+                str(HERE / "uninstall.svg"), "-strip", "PNG32:-",
+            ],
+            timeout=30,
+        )
+        # ICO supports PNG frames. Store those directly to keep the icon small.
+        directory.extend(struct.pack("<BBBBHHII", size, size, 0, 0, 1, 32, len(frame), offset))
+        frames.append(frame)
+        offset += len(frame)
+    output.write_bytes(bytes(directory) + b"".join(frames))
+
+
 def build_plugin(target_dir=None, features="installer"):
     target_dir = Path(target_dir or HERE / "ui/target").resolve()
     common = [
@@ -64,7 +88,7 @@ def build_plugin(target_dir=None, features="installer"):
     if features:
         common += ["--features", features]
     subprocess.run(["cargo", "build", *common], check=True, timeout=180)
-    dll = target_dir / "i686-pc-windows-msvc/release/native_nsis_ui.dll"
+    dll = target_dir / "i686-pc-windows-msvc/release/nsiskit_ui.dll"
     subprocess.run(
         [
             "cargo",

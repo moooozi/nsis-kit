@@ -1,5 +1,5 @@
 //! Exercise native SVG rendering without opening any application window.
-use native_nsis_ui::svg::SvgLogo;
+use nsiskit_ui::svg::SvgLogo;
 use std::{fs, path::PathBuf, time::Instant};
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 

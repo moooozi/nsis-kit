@@ -10,7 +10,7 @@ Function ReadOptions
   StrCpy $WorkerArguments ""
   !insertmacro InitializeOptions
   ${GetParameters} $0
-  native_nsis_ui::Tokenize /NOUNLOAD "$0"
+  nsiskit_ui::Tokenize /NOUNLOAD "$0"
   Pop $Failure
   Pop $OptionCount
   !insertmacro CheckResult
@@ -79,7 +79,7 @@ Function ReadOptions
     ${EndIf}
   ${EndIf}
   !insertmacro ValidateOptions
-  native_nsis_ui::NormalizeWorkerArguments /NOUNLOAD "$WorkerArguments" "$INSTDIR"
+  nsiskit_ui::NormalizeWorkerArguments /NOUNLOAD "$WorkerArguments" "$INSTDIR"
   Pop $Failure
   Pop $WorkerArguments
   !insertmacro CheckResult

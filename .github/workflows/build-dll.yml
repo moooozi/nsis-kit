@@ -48,7 +48,7 @@ jobs:
         run: python dll_artifact.py artifacts/nsis-dll
       - uses: actions/attest-build-provenance@v4
         with:
-          subject-path: artifacts/nsis-dll/native_nsis_ui.dll
+          subject-path: artifacts/nsis-dll/nsiskit_ui.dll
       - name: Publish immutable DLL release
         shell: pwsh
         env:
@@ -62,5 +62,5 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             throw "DLL release $tag already exists; existing DLL releases are immutable."
           }
-          gh release create $tag artifacts/nsis-dll/native_nsis_ui.dll artifacts/nsis-dll/plugin.json --repo $env:GITHUB_REPOSITORY --target $env:REVISION --title "Production DLL $env:REVISION" --notes "Production x86 NSIS UI DLL built with the installer feature. Includes toolkit revision and SHA-256 metadata. No fixture code." --prerelease --latest=false
+          gh release create $tag artifacts/nsis-dll/nsiskit_ui.dll artifacts/nsis-dll/plugin.json --repo $env:GITHUB_REPOSITORY --target $env:REVISION --title "Production DLL $env:REVISION" --notes "Production x86 NSIS UI DLL built with the installer feature. Includes toolkit revision and SHA-256 metadata. No fixture code." --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

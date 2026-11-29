@@ -69,19 +69,15 @@ impl Replacement {
 }
 
 impl Maintenance {
-    pub fn description(&self, product: &str) -> String {
-        let versions = if self.installed.is_empty() {
+    pub fn version_details(&self) -> String {
+        if self.installed.is_empty() {
             String::new()
         } else {
             format!(
-                "Installed version: {}\nSetup version: {}\n\n",
+                "Installed version: {}\nSetup version: {}",
                 self.installed, self.target
             )
-        };
-        format!(
-            "{versions}Close all running instances of {product} before {} or uninstalling.",
-            self.action.progress().to_lowercase()
-        )
+        }
     }
 }
 
