@@ -14,11 +14,11 @@ mod controls;
 mod destination;
 mod engine;
 #[cfg(feature = "installer")]
-mod nsis_progress;
-#[cfg(feature = "installer")]
 mod installer;
 #[cfg(feature = "installer")]
 mod launch;
+#[cfg(feature = "installer")]
+mod nsis_progress;
 #[cfg(feature = "installer")]
 mod registry;
 
@@ -97,6 +97,7 @@ struct Ui {
     done: Cell<bool>,
     path: RefCell<String>,
     scope_paths: Option<ScopePaths>,
+    all_users: Cell<bool>,
     high_contrast: bool,
     light: bool,
     maintenance: bool,
@@ -494,7 +495,11 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
                         },
                         SCOPE_TOGGLE,
                         [44, 210, 280, 24],
-                        WS_TABSTOP | BS_AUTOCHECKBOX as u32,
+                        if ui.high_contrast {
+                            WS_TABSTOP | BS_AUTOCHECKBOX as u32
+                        } else {
+                            button_style
+                        },
                     );
                     style_button(toggle, ui);
                 } else {
@@ -667,9 +672,15 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
             }
             match w & 0xffff {
                 BROWSE => controls::browse(window, ui),
-                SCOPE_TOGGLE => {
+                SCOPE_TOGGLE if (w >> 16) as u32 == BN_CLICKED => {
                     if let Some(paths) = &ui.scope_paths {
-                        let all_users = scope_checked(window);
+                        let all_users = if ui.high_contrast {
+                            scope_checked(window, ui)
+                        } else {
+                            let checked = !ui.all_users.get();
+                            ui.all_users.set(checked);
+                            checked
+                        };
                         let path = if all_users {
                             &paths.all_users
                         } else {
@@ -681,7 +692,7 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
                     }
                 }
                 id if id == IDOK as usize && ui.choosing_maintenance_scope() => {
-                    ui.action.set(if scope_checked(window) {
+                    ui.action.set(if scope_checked(window, ui) {
                         "/ALLUSERS"
                     } else {
                         "/CURRENTUSER"
@@ -806,8 +817,13 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPAR
     }
 }
 
-unsafe fn scope_checked(window: HWND) -> bool {
-    SendMessageW(GetDlgItem(window, SCOPE_TOGGLE as i32), BM_GETCHECK, 0, 0) == BST_CHECKED as isize
+unsafe fn scope_checked(window: HWND, ui: &Ui) -> bool {
+    if ui.high_contrast {
+        SendMessageW(GetDlgItem(window, SCOPE_TOGGLE as i32), BM_GETCHECK, 0, 0)
+            == BST_CHECKED as isize
+    } else {
+        ui.all_users.get()
+    }
 }
 
 unsafe fn engine_controls(window: HWND, ui: &Ui) {
@@ -948,6 +964,7 @@ unsafe fn show(
         done: Cell::new(false),
         path: RefCell::new(path),
         scope_paths,
+        all_users: Cell::new(false),
         high_contrast,
         light,
         maintenance,

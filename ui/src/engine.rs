@@ -103,7 +103,7 @@ impl Engine {
     }
     pub unsafe fn start(&self, window: HWND, action: &'static str, directory: &str, ui: &Ui) {
         let (per_user, scope_argument) = if ui.scope_paths.is_some() {
-            if scope_checked(window) {
+            if scope_checked(window, ui) {
                 (false, "/ALLUSERS")
             } else {
                 (true, "/CURRENTUSER")

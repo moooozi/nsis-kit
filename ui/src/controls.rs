@@ -21,9 +21,6 @@ pub(super) unsafe extern "system" fn button_proc(
         return 1;
     }
     let ui = &*(data as *const Ui);
-    if GetDlgCtrlID(window) == SCOPE_TOGGLE as i32 && msg == WM_PAINT {
-        return render::scope_toggle(window, ui);
-    }
     let previous = ui.hovered.get();
     let next = hover_target(previous, window, msg);
     if next != previous {

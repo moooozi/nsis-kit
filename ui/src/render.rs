@@ -140,6 +140,9 @@ pub(super) unsafe fn paint(window: HWND, ui: &Ui) -> LRESULT {
 }
 pub(super) unsafe fn button(ui: &Ui, l: LPARAM) -> LRESULT {
     let draw = &*(l as *const DRAWITEMSTRUCT);
+    if draw.CtlID == SCOPE_TOGGLE as u32 {
+        return scope_toggle(ui, draw);
+    }
     let primary = draw.CtlID == IDOK as u32;
     let buffer = BufferedDc::new(draw.hDC, draw.rcItem);
     let dc = buffer.dc();
@@ -194,16 +197,14 @@ pub(super) unsafe fn button(ui: &Ui, l: LPARAM) -> LRESULT {
     1
 }
 
-pub(super) unsafe fn scope_toggle(window: HWND, ui: &Ui) -> LRESULT {
-    let mut paint = std::mem::zeroed();
-    let target = BeginPaint(window, &mut paint);
-    let mut bounds = RECT::default();
-    GetClientRect(window, &mut bounds);
-    let buffer = BufferedDc::new(target, bounds);
+unsafe fn scope_toggle(ui: &Ui, draw: &DRAWITEMSTRUCT) -> LRESULT {
+    let bounds = draw.rcItem;
+    let buffer = BufferedDc::new(draw.hDC, bounds);
     let dc = buffer.dc();
     FillRect(dc, &bounds, ui.background);
 
-    let checked = SendMessageW(window, BM_GETCHECK, 0, 0) == BST_CHECKED as isize;
+    let checked = ui.all_users.get();
+    let window = draw.hwndItem;
     let hovered = ui.hovered.get() == window;
     let border = if hovered { ui.fg() } else { ui.border() };
     let track = RECT {
@@ -242,7 +243,6 @@ pub(super) unsafe fn scope_toggle(window: HWND, ui: &Ui) -> LRESULT {
     let old = SelectObject(dc, ui.normal.get());
     SetBkMode(dc, TRANSPARENT as i32);
     SetTextColor(dc, ui.fg());
-    let state = SendMessageW(window, WM_QUERYUISTATE, 0, 0) as u32;
     let mut label = RECT {
         left: ui.px(42),
         ..bounds
@@ -254,17 +254,15 @@ pub(super) unsafe fn scope_toggle(window: HWND, ui: &Ui) -> LRESULT {
         &mut label,
         DT_SINGLELINE
             | DT_VCENTER
-            | if state & UISF_HIDEACCEL != 0 {
+            | if draw.itemState & ODS_NOACCEL != 0 {
                 DT_HIDEPREFIX
             } else {
                 0
             },
     );
-    if GetFocus() == window && state & UISF_HIDEFOCUS == 0 {
+    if draw.itemState & ODS_FOCUS != 0 && draw.itemState & ODS_NOFOCUSRECT == 0 {
         DrawFocusRect(dc, &bounds);
     }
     SelectObject(dc, old);
-    drop(buffer);
-    EndPaint(window, &paint);
-    0
+    1
 }
